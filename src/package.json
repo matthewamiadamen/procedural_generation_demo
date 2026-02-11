@@ -1,0 +1,27 @@
+{
+  "name": "3d-world",
+  "version": "1.0.0",
+  "description": "",
+  "repository": {
+    "type": "git",
+    "url": "https://gitlab.computing.dcu.ie/groultj2/2026-csc1049-jgroult-3d-world"
+  },
+  "license": "MIT",
+  "author": "",
+  "type": "commonjs",
+  "main": "world.ts",
+  "scripts": {
+  },
+  "dependencies": {
+    "alea": "^1.0.1",
+    "simplex-noise": "^4.0.3",
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "@types/three": "^0.182.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1"
+  }
+}
