@@ -10,8 +10,7 @@
   "author": "",
   "type": "commonjs",
   "main": "world.ts",
-  "scripts": {
-  },
+  "scripts": {},
   "dependencies": {
     "alea": "^1.0.1",
     "simplex-noise": "^4.0.3",

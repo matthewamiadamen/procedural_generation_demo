@@ -1,0 +1,31 @@
+{
+  "hash": "51c281e8",
+  "configHash": "fe1543b9",
+  "lockfileHash": "e3b0c442",
+  "browserHash": "bf45e37d",
+  "optimized": {
+    "alea": {
+      "src": "../../src/node_modules/alea/alea.js",
+      "file": "alea.js",
+      "fileHash": "baf0c693",
+      "needsInterop": true
+    },
+    "simplex-noise": {
+      "src": "../../src/node_modules/simplex-noise/dist/esm/simplex-noise.js",
+      "file": "simplex-noise.js",
+      "fileHash": "7aaed99f",
+      "needsInterop": false
+    },
+    "three": {
+      "src": "../../src/node_modules/three/build/three.module.js",
+      "file": "three.js",
+      "fileHash": "e24d5af1",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-BUSYA2B4": {
+      "file": "chunk-BUSYA2B4.js"
+    }
+  }
+}
