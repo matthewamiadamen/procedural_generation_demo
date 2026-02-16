@@ -1,9 +1,17 @@
 import * as THREE from "three";
 import { createNoise2D } from "simplex-noise";
 import alea from "alea";
+import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 
-// seed for procedural generation
+// consts
 const seed = "seed";
+
+const WORLD_WIDTH = 200;
+const WORLD_HEIGHT = 200;
+const HEIGHT_SCALE = 2;
+
+const SUBDIVISIONS_X = WORLD_WIDTH * 2;
+const SUBDIVISIONS_Y = WORLD_HEIGHT * 2;
 
 // noise functions for terrain
 const elevationNoise2D = createNoise2D(alea(seed + "-elevation"));
@@ -12,14 +20,6 @@ const temperatureNoise2D = createNoise2D(alea(seed + "-temperature"));
 
 // normalise noise output from [-1, 1] to [0, 1]
 const normalise = (v: number) => (v + 1) / 2;
-
-// consts
-const WORLD_WIDTH = 200;
-const WORLD_HEIGHT = 200;
-const HEIGHT_SCALE = 2;
-const CITY_RADIUS = 15;
-const CITY_COUNT = 5;
-
 
 // Fractal Brownian Motion (makes terrain more natural)
 // https://thebookofshaders.com/13/
@@ -34,11 +34,13 @@ function fbm(
   let amplitude = 1;
   let frequency = 1;
   let sum = 0;
+
   for (let i = 0; i < octaves; i++) {
     sum += amplitude * noiseFn(x * frequency, y * frequency);
     amplitude *= gain;
     frequency *= lacunarity;
   }
+
   return sum;
 }
 
@@ -93,15 +95,6 @@ const BIOME_COLORS: Record<Biome, THREE.Color> = {
   mountain: new THREE.Color(0x888888),
 };
 
-// determines how suitable a location is for a city
-function citySuitability(e: number, t: number, m: number, biome: Biome): number {
-  if (["ocean", "beach", "mountain", "snow"].includes(biome)) return 0;
-  const flatness = 1 - Math.abs(e - 0.4) / 0.4;
-  const tempScore = 1 - Math.abs(t - 0.5) * 2;
-  const moistureScore = 1 - Math.abs(m - 0.5) * 2;
-  return Math.max(0, flatness * 0.5 + tempScore * 0.25 + moistureScore * 0.25);
-}
-
 // three.js stuff
 // TODO: probably move to another file
 const scene = new THREE.Scene();
@@ -109,6 +102,7 @@ scene.background = new THREE.Color(0xaec6cf);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(window.devicePixelRatio);
 document.body.appendChild(renderer.domElement);
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
@@ -117,37 +111,48 @@ sun.position.set(100, 200, 100);
 scene.add(sun);
 
 // places the world in the middle of the screen
-const geometry = new THREE.PlaneGeometry(WORLD_WIDTH, WORLD_HEIGHT, WORLD_WIDTH - 1, WORLD_HEIGHT - 1);
+const geometry = new THREE.PlaneGeometry(WORLD_WIDTH, WORLD_HEIGHT, SUBDIVISIONS_X, SUBDIVISIONS_Y);
+
 geometry.rotateX(-Math.PI / 2); // make horizontal
 geometry.translate(WORLD_WIDTH / 2, 0, WORLD_HEIGHT / 2); // shift so bottom-left is (0,0)
 
-// set camera directly above center
+// camera setup
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+
 camera.position.set(WORLD_WIDTH / 2, 150, WORLD_HEIGHT / 2);
 camera.lookAt(WORLD_WIDTH / 2, 0, WORLD_HEIGHT / 2);
 
+// camera controls
+const controls = new PointerLockControls(camera, renderer.domElement);
+scene.add(controls.object);
+
+// click to lock mouse
+document.addEventListener("click", () => controls.lock());
+
+// movement
+const keys: Record<string, boolean> = {};
+document.addEventListener("keydown", e => keys[e.code] = true);
+document.addEventListener("keyup", e => keys[e.code] = false);
+
+const moveSpeed = 50;
+const clock = new THREE.Clock();
+
 const positions = geometry.attributes.position.array as Float32Array;
 const colors: number[] = [];
-const elevationMap: number[][] = [];
 
-// fill terrain based on biomes
-for (let z = 0; z < WORLD_HEIGHT; z++) {
-  elevationMap[z] = [];
-  for (let x = 0; x < WORLD_WIDTH; x++) {
-    const i = x + z * WORLD_WIDTH;
-    const idx = i * 3;
+for (let i = 0; i < positions.length; i += 3) {
+  const worldX = positions[i];
+  const worldY = positions[i + 2];
 
-    const elevation = getElevation(x, z);
-    const temperature = getTemperature(x, z, elevation);
-    const moisture = getMoisture(x, z);
-    const biome = getBiome(elevation, temperature, moisture);
+  const elevation = getElevation(worldX, worldY);
+  const temperature = getTemperature(worldX, worldY, elevation);
+  const moisture = getMoisture(worldX, worldY);
+  const biome = getBiome(elevation, temperature, moisture);
 
-    positions[idx + 1] = elevation * HEIGHT_SCALE;
-    elevationMap[z][x] = elevation;
+  positions[i + 1] = elevation * HEIGHT_SCALE;
 
-    const color = BIOME_COLORS[biome];
-    colors.push(color.r, color.g, color.b);
-  }
+  const color = BIOME_COLORS[biome];
+  colors.push(color.r, color.g, color.b);
 }
 
 geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
@@ -158,51 +163,29 @@ const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShadin
 const terrain = new THREE.Mesh(geometry, material);
 scene.add(terrain);
 
-// determine city positions
-// TODO: change this to be another biome type
-// this will make cities consistent and interestingly shaped
-const cityPositions: { x: number; y: number; z: number }[] = [];
-
-for (let n = 0; n < CITY_COUNT; n++) {
-  let placed = false;
-  while (!placed) {
-    const x = Math.floor(Math.random() * WORLD_WIDTH);
-    const z = Math.floor(Math.random() * WORLD_HEIGHT);
-
-    const elevation = elevationMap[z][x];
-    const temperature = getTemperature(x, z, elevation);
-    const moisture = getMoisture(x, z);
-    const biome = getBiome(elevation, temperature, moisture);
-
-    const suitability = citySuitability(elevation, temperature, moisture, biome);
-    if (Math.random() < suitability) {
-      cityPositions.push({ x, y: elevation * HEIGHT_SCALE, z });
-      placed = true;
-    }
-  }
-}
-
-// colour city areas red
-for (const pos of cityPositions) {
-  for (let dz = -CITY_RADIUS; dz <= CITY_RADIUS; dz++) {
-    for (let dx = -CITY_RADIUS; dx <= CITY_RADIUS; dx++) {
-      const cx = pos.x + dx;
-      const cz = pos.z + dz;
-      if (cx < 0 || cx >= WORLD_WIDTH || cz < 0 || cz >= WORLD_HEIGHT) continue;
-      const i = cx + cz * WORLD_WIDTH;
-      const idx = i * 3;
-      colors[idx + 0] = 1; // red
-      colors[idx + 1] = 0; // green
-      colors[idx + 2] = 0; // blue
-    }
-  }
-}
-
-geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-geometry.attributes.color.needsUpdate = true;
 
 function animate() {
   requestAnimationFrame(animate);
+
+  const delta = clock.getDelta();
+
+  if (controls.isLocked) {
+    const direction = new THREE.Vector3();
+
+    if (keys["KeyW"]) direction.z += 1;
+    if (keys["KeyS"]) direction.z -= 1;
+    if (keys["KeyA"]) direction.x -= 1;
+    if (keys["KeyD"]) direction.x += 1;
+    if (keys["Space"]) direction.y += 1;
+    if (keys["ShiftLeft"]) direction.y -= 1;
+
+    direction.normalize().multiplyScalar(moveSpeed * delta);
+
+    controls.moveRight(direction.x);
+    controls.moveForward(direction.z);
+    camera.position.y += direction.y;
+  }
+
   renderer.render(scene, camera);
 }
 
