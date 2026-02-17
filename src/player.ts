@@ -33,7 +33,7 @@ export class Player {
 
     // stick to terrain
     const h = getHeight(this.mesh.position.x, this.mesh.position.z);
-    this.mesh.position.y = h + 4;
+    this.mesh.position.y = h + 25;
 
     // simple 3rd‑person camera follow
     const offset = new THREE.Vector3(0, 20, 30);

@@ -3,7 +3,7 @@ import { Player } from "./player";
 import { World } from "./world";
 
 // three.js stuff
-//creates the scene
+// creates the scene
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xaec6cf);
 
@@ -22,7 +22,7 @@ const world = new World(scene, "seed");
 
 
 // set camera at an angle so elevation is visible
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
 camera.position.set(
   world.WORLD_WIDTH / 2 + 150, // move out on X
   150,                   // raise camera up
