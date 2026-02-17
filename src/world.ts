@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createNoise2D } from "simplex-noise";
 import alea from "alea";
 
-export type Noise2D = (x: number, y: number) => number;
+export type Noise2D = (x: number, z: number) => number;
 
 // Biome types
 export type Biome =
@@ -32,6 +32,9 @@ export class World {
     SUBDIVISIONS_Y = this.WORLD_HEIGHT / 2;
 
     SEA_LEVEL = 0.32;
+
+    // store terrain geometry so we can modify it
+    terrainGeometry!: THREE.PlaneGeometry;
 
     constructor(scene: THREE.Scene, seed: string) {
         this.scene = scene;
@@ -69,7 +72,7 @@ export class World {
     // https://thebookofshaders.com/13/
     fbm(
         x: number,
-        y: number,
+        z: number,
         octaves = 5,
         lacunarity = 2,
         gain = 0.5,
@@ -80,7 +83,7 @@ export class World {
         let sum = 0;
 
         for (let i = 0; i < octaves; i++) {
-            sum += amplitude * noiseFn(x * frequency, y * frequency);
+            sum += amplitude * noiseFn(x * frequency, z * frequency);
             amplitude *= gain;
             frequency *= lacunarity;
         }
@@ -89,10 +92,10 @@ export class World {
     }
 
     // elevation
-    getElevation(x: number, y: number): number {
+    getElevation(x: number, z: number): number {
         const elevation = this.fbm(
             x * 0.0008,
-            y * 0.0008,
+            z * 0.0008,
             5,
             2,
             0.5,
@@ -102,16 +105,16 @@ export class World {
     }
 
     // temperature based on latitude and elevation
-    getTemperature(x: number, y: number, elevation: number): number {
-        const latitude = y / this.WORLD_HEIGHT;
+    getTemperature(x: number, z: number, elevation: number): number {
+        const latitude = z / this.WORLD_HEIGHT;
         const latTemp = 1 - Math.abs(latitude - 0.5) * 2;
-        const noise = this.fbm(x * 0.005, y * 0.005, 3, 2, 0.5, this.temperatureNoise2D);
+        const noise = this.fbm(x * 0.005, z * 0.005, 3, 2, 0.5, this.temperatureNoise2D);
         return Math.max(0, latTemp * 0.7 + this.normalise(noise) * 0.3 - elevation * 0.3);
     }
 
     // moisture
-    getMoisture(x: number, y: number): number {
-        const noise = this.fbm(x * 0.005, y * 0.005, 3, 2, 0.5, this.moistureNoise2D);
+    getMoisture(x: number, z: number): number {
+        const noise = this.fbm(x * 0.005, z * 0.005, 3, 2, 0.5, this.moistureNoise2D);
         return this.normalise(noise);
     }
 
@@ -157,27 +160,27 @@ export class World {
 
     // generates the terrain
     generateTerrain() {
-        const geometry = new THREE.PlaneGeometry(
+        this.terrainGeometry = new THREE.PlaneGeometry(
             this.WORLD_WIDTH,
             this.WORLD_HEIGHT,
             this.SUBDIVISIONS_X,
             this.SUBDIVISIONS_Y
         );
 
-        geometry.rotateX(-Math.PI / 2);
-        geometry.translate(this.WORLD_WIDTH / 2, 0, this.WORLD_HEIGHT / 2);
+        this.terrainGeometry.rotateX(-Math.PI / 2);
+        this.terrainGeometry.translate(this.WORLD_WIDTH / 2, 0, this.WORLD_HEIGHT / 2);
 
-        const positions = geometry.attributes.position.array as Float32Array;
+        const positions = this.terrainGeometry.attributes.position.array as Float32Array;
         const colors: number[] = [];
 
         // terrain elevation + biome colouring
         for (let i = 0; i < positions.length; i += 3) {
             const worldX = positions[i];
-            const worldY = positions[i + 2];
+            const worldZ = positions[i + 2];
 
-            const elevation = this.getElevation(worldX, worldY);
-            const temperature = this.getTemperature(worldX, worldY, elevation);
-            const moisture = this.getMoisture(worldX, worldY);
+            const elevation = this.getElevation(worldX, worldZ);
+            const temperature = this.getTemperature(worldX, worldZ, elevation);
+            const moisture = this.getMoisture(worldX, worldZ);
             const biome = this.getBiome(elevation, temperature, moisture);
 
             const height = elevation < this.SEA_LEVEL ? this.SEA_LEVEL : elevation;
@@ -188,18 +191,138 @@ export class World {
             colors.push(color.r, color.g, color.b);
         }
 
-        geometry.setAttribute(
+        this.terrainGeometry.setAttribute(
             "color",
             new THREE.Float32BufferAttribute(colors, 3)
         );
-        geometry.computeVertexNormals();
+        this.terrainGeometry.computeVertexNormals();
 
         const material = new THREE.MeshStandardMaterial({
             vertexColors: true,
             flatShading: false,
         });
 
-        const terrain = new THREE.Mesh(geometry, material);
+        const terrain = new THREE.Mesh(this.terrainGeometry, material);
         this.scene.add(terrain);
+
+        this.generateCities(5);
+    }
+
+    // flatten terrain under city
+    flattenArea(centreX: number, centreZ: number, size: number) {
+        const pos = this.terrainGeometry.attributes.position.array as Float32Array;
+        const half = size / 2;
+        const minX = centreX - half;
+        const maxX = centreX + half;
+        const minZ = centreZ - half;
+        const maxZ = centreZ + half;
+
+        const flatY = this.getElevation(centreX, centreZ) * this.HEIGHT_SCALE;
+
+        for (let i = 0; i < pos.length; i += 3) {
+            const x = pos[i];
+            const z = pos[i + 2];
+
+            if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
+                pos[i + 1] = flatY;
+            }
+        }
+
+        this.terrainGeometry.attributes.position.needsUpdate = true;
+        this.terrainGeometry.computeVertexNormals();
+    }
+
+    // get candidate locations for cities
+    getCityCandidates(sampleCount = 50): { x: number; z: number }[] {
+        const rng = alea(`${this.seed}-cities`);
+        const invalid = new Set<Biome>(["ocean", "beach", "snow", "mountain"]);
+        const candidates: { x: number; z: number }[] = [];
+
+        for (let i = 0; i < sampleCount; i++) {
+            const x = rng() * this.WORLD_WIDTH;
+            const z = rng() * this.WORLD_HEIGHT;
+
+            const e = this.getElevation(x, z);
+            const t = this.getTemperature(x, z, e);
+            const m = this.getMoisture(x, z);
+            const biome = this.getBiome(e, t, m);
+
+            if (!invalid.has(biome)) {
+                candidates.push({ x, z });
+            }
+        }
+
+        return candidates;
+    }
+
+    // add a single city at (x, z) deterministically
+    addCity(x: number, z: number, citySize = 120, blockSize = 6) {
+
+        this.flattenArea(x, z, citySize);
+
+        const city = new THREE.Group();
+        city.name = `city-${x}-${z}`;
+
+        const rng = alea(`${this.seed}-city-${x}-${z}`);
+
+        const roadEvery = 4; // make every 4th block a road
+        const half = citySize / 2;
+        const blocks = citySize / blockSize;
+
+        const groundY = this.getElevation(x, z) * this.HEIGHT_SCALE;
+
+        const roadMaterial = new THREE.MeshStandardMaterial({ color: 0x333333 });
+        const buildingMaterial = new THREE.MeshStandardMaterial({ color: 0x999999 });
+
+        for (let gx = 0; gx < blocks; gx++) {
+            for (let gz = 0; gz < blocks; gz++) {
+
+                const worldX = (((x - half) + (gx * blockSize)) + (blockSize / 2));
+                const worldZ = (((z - half) + (gz * blockSize)) + (blockSize / 2));
+
+                const isRoad = gx % roadEvery === 0 || gz % roadEvery === 0;
+
+                if (isRoad) {
+                    // roads
+                    const geometry = new THREE.PlaneGeometry(blockSize, blockSize);
+                    geometry.rotateX(-Math.PI / 2);
+
+                    const road = new THREE.Mesh(geometry, roadMaterial);
+                    road.position.set(worldX, groundY + 0.05, worldZ);
+
+                    city.add(road);
+                } else {
+                    // buildings
+                    const height = 6 + rng() * 25;
+
+                    const geometry = new THREE.BoxGeometry(
+                        blockSize * 0.8,
+                        height,
+                        blockSize * 0.8
+                    );
+
+                    const building = new THREE.Mesh(geometry, buildingMaterial);
+                    building.position.set(worldX, groundY + height / 2, worldZ);
+
+                    city.add(building);
+                }
+            }
+        }
+
+        this.scene.add(city);
+    }
+
+    // generate a few large deterministic cities
+    generateCities(cityCount = 3) {
+        const candidates = this.getCityCandidates(cityCount * 3);
+
+        // create deterministic placements
+        candidates.sort((a, b) =>
+            a.x === b.x ? a.z - b.z : a.x - b.x
+        );
+
+        for (let i = 0; i < Math.min(cityCount, candidates.length); i++) {
+            this.addCity(candidates[i].x, candidates[i].z);
+        }
     }
 }
