@@ -20,11 +20,11 @@ export class World {
     temperatureNoise2D: Noise2D;
 
     // consts
-      WORLD_WIDTH = 200;
-      WORLD_HEIGHT = 200;
-      HEIGHT_SCALE = 10;
-      CITY_RADIUS = 15;
-      CITY_COUNT = 5;
+    WORLD_WIDTH = 200;
+    WORLD_HEIGHT = 200;
+    HEIGHT_SCALE = 2;
+    SUBDIVISIONS_X = this.WORLD_WIDTH * 2;
+    SUBDIVISIONS_Y = this.WORLD_HEIGHT * 2;
 
     constructor(scene: THREE.Scene, seed: string) {
         this.scene = scene;
@@ -36,7 +36,8 @@ export class World {
         this.temperatureNoise2D = createNoise2D(alea(seed + "-temperature"));
         this.generateTerrain();
     }
-      // normalise noise output from [-1, 1] to [0, 1]
+    
+    // normalise noise output from [-1, 1] to [0, 1]
     normalise(v: number) {
         return (v + 1) / 2;
     }
@@ -107,7 +108,7 @@ export class World {
     }
 
   // colour map for each biome
-   BIOME_COLORS: Record<Biome, THREE.Color> = {
+  BIOME_COLORS: Record<Biome, THREE.Color> = {
     ocean: new THREE.Color(0x1e3f66),
     beach: new THREE.Color(0xf2d16b),
     desert: new THREE.Color(0xedc9af),
@@ -120,21 +121,13 @@ export class World {
     mountain: new THREE.Color(0x888888),
   };
 
-  // determines how suitable a location is for a city
-  citySuitability(e: number, t: number, m: number, biome: Biome): number {
-    if (["ocean", "beach", "mountain", "snow"].includes(biome)) return 0;
-    const flatness = 1 - Math.abs(e - 0.4) / 0.4;
-    const tempScore = 1 - Math.abs(t - 0.5) * 2;
-    const moistureScore = 1 - Math.abs(m - 0.5) * 2;
-    return Math.max(0, flatness * 0.5 + tempScore * 0.25 + moistureScore * 0.25);
-  }
-  //generates the terrain
+  // generates the terrain
   generateTerrain() {
     const geometry = new THREE.PlaneGeometry(
       this.WORLD_WIDTH,
       this.WORLD_HEIGHT,
-      this.WORLD_WIDTH - 1,
-      this.WORLD_HEIGHT - 1
+      this.SUBDIVISIONS_X,
+      this.SUBDIVISIONS_Y
     );
   
     geometry.rotateX(-Math.PI / 2);
@@ -142,29 +135,23 @@ export class World {
   
     const positions = geometry.attributes.position.array as Float32Array;
     const colors: number[] = [];
-    const elevationMap: number[][] = [];
   
     // terrain elevation + biome colouring
-    for (let z = 0; z < this.WORLD_HEIGHT; z++) {
-      elevationMap[z] = [];
-  
-      for (let x = 0; x < this.WORLD_WIDTH; x++) {
-        const i = x + z * this.WORLD_WIDTH;
-        const idx = i * 3;
-  
-        const elevation = this.getElevation(x, z);
-        const temperature = this.getTemperature(x, z, elevation);
-        const moisture = this.getMoisture(x, z);
-        const biome = this.getBiome(elevation, temperature, moisture);
-  
-        positions[idx + 1] = elevation * this.HEIGHT_SCALE;
-        elevationMap[z][x] = elevation;
-  
-        const color = this.BIOME_COLORS[biome];
-        colors.push(color.r, color.g, color.b);
-      }
+    for (let i = 0; i < positions.length; i += 3) {
+      const worldX = positions[i];
+      const worldY = positions[i + 2];
+
+      const elevation = this.getElevation(worldX, worldY);
+      const temperature = this.getTemperature(worldX, worldY, elevation);
+      const moisture = this.getMoisture(worldX, worldY);
+      const biome = this.getBiome(elevation, temperature, moisture);
+
+      positions[i + 1] = elevation * this.HEIGHT_SCALE;
+
+      const color = this.BIOME_COLORS[biome];
+      colors.push(color.r, color.g, color.b);
     }
-  
+
     geometry.setAttribute("color",
       new THREE.Float32BufferAttribute(colors, 3)
     );
@@ -177,67 +164,5 @@ export class World {
   
     const terrain = new THREE.Mesh(geometry, material);
     this.scene.add(terrain);
-  
-    this.placeCities(colors, geometry, elevationMap);
-  }
-//places the cities
-  private placeCities(
-    colors: number[],
-    geometry: THREE.BufferGeometry,
-    elevationMap: number[][]
-  ) {
-    const cityPositions: { x: number; y: number; z: number }[] = [];
-  
-    for (let n = 0; n < this.CITY_COUNT; n++) {
-      let placed = false;
-  
-      while (!placed) {
-        const x = Math.floor(Math.random() * this.WORLD_WIDTH);
-        const z = Math.floor(Math.random() * this.WORLD_HEIGHT);
-  
-        const elevation = elevationMap[z][x];
-        const temperature = this.getTemperature(x, z, elevation);
-        const moisture = this.getMoisture(x, z);
-        const biome = this.getBiome(elevation, temperature, moisture);
-  
-        const suitability = this.citySuitability(
-          elevation, temperature, moisture, biome
-        );
-  
-        if (Math.random() < suitability) {
-          cityPositions.push({ x, y: elevation * this.HEIGHT_SCALE, z });
-          placed = true;
-        }
-      }
-    }
-  
-    // colour cities red
-    for (const pos of cityPositions) {
-      for (let dz = -this.CITY_RADIUS; dz <= this.CITY_RADIUS; dz++) {
-        for (let dx = -this.CITY_RADIUS; dx <= this.CITY_RADIUS; dx++) {
-  
-          const cx = pos.x + dx;
-          const cz = pos.z + dz;
-  
-          if (
-            cx < 0 || cx >= this.WORLD_WIDTH ||
-            cz < 0 || cz >= this.WORLD_HEIGHT
-          ) continue;
-  
-          const i = cx + cz * this.WORLD_WIDTH;
-          const idx = i * 3;
-  
-          colors[idx] = 1;
-          colors[idx + 1] = 0;
-          colors[idx + 2] = 0;
-        }
-      }
-    }
-  
-    geometry.setAttribute(
-      "color",
-      new THREE.Float32BufferAttribute(colors, 3)
-    );
-    geometry.attributes.color.needsUpdate = true;
   }
 }
