@@ -13,6 +13,8 @@ export class World {
     scene: THREE.Scene
     // seed for procedural generation
     seed: string;
+    //scale of size of biomes
+    scale = 1;
 
     // noise functions for terrain
     elevationNoise2D: Noise2D;
@@ -23,8 +25,8 @@ export class World {
       WORLD_WIDTH = 200;
       WORLD_HEIGHT = 200;
       HEIGHT_SCALE = 10;
-      CITY_RADIUS = 15;
-      CITY_COUNT = 5;
+      CITY_RADIUS = 15 / this.scale;
+      CITY_COUNT = Math.floor(5 / this.scale);
 
     constructor(scene: THREE.Scene, seed: string) {
         this.scene = scene;
@@ -76,8 +78,8 @@ export class World {
 
     // elevation
     getElevation(x: number, y: number): number {
-      const base = this.fbm(x * 0.002, y * 0.002, 4, 2, 0.6, this.elevationNoise2D);
-      const hills = this.fbm(x * 0.01, y * 0.01, 6, 2, 0.3, this.elevationNoise2D);
+      const base = this.fbm(x * 0.002 * this.scale, y * 0.002 * this.scale , 4, 2, 0.6, this.elevationNoise2D);
+      const hills = this.fbm(x * 0.01 * this.scale, y * 0.01 * this.scale, 6, 2, 0.3, this.elevationNoise2D);
       return this.normalise(base * 0.7 + hills * 0.3);
     }
 
@@ -85,13 +87,13 @@ export class World {
     getTemperature(x: number, y: number, elevation: number): number {
       const latitude = y / this.WORLD_HEIGHT;
       const latTemp = 1 - Math.abs(latitude - 0.5) * 2;
-      const noise = this.normalise(this.temperatureNoise2D(x * 0.05, y * 0.05));
+      const noise = this.normalise(this.temperatureNoise2D(x * 0.05 * this.scale, y * 0.05 * this.scale));
       return Math.max(0, latTemp * 0.7 + noise * 0.3 - elevation * 0.6);
     }
 
     // moisture
     getMoisture(x: number, y: number): number {
-      return this.normalise(this.moistureNoise2D(x * 0.05, y * 0.05));
+      return this.normalise(this.moistureNoise2D(x * 0.05 * this.scale, y * 0.05 * this.scale));
     }
 
     // get biome based on elevation, temperature & moisture
