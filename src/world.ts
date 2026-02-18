@@ -19,8 +19,10 @@ export class World {
     moistureNoise2D: Noise2D;
     temperatureNoise2D: Noise2D;
 
+    // TODO: probably don't need these any more?
+    // world height is still used by some noise generation functions so they need to be reworked
     // consts
-    WORLD_WIDTH = 2000;
+    // WORLD_WIDTH = 2000;
     WORLD_HEIGHT = 2000;
 
     HEIGHT_SCALE = 60;
@@ -28,13 +30,16 @@ export class World {
     // number of geometry segments
     // making this higher gives smoother terrain
     // very big performance cost
-    SUBDIVISIONS_X = this.WORLD_WIDTH / 2;
-    SUBDIVISIONS_Y = this.WORLD_HEIGHT / 2;
+    SUBDIVISIONS_X = 100;
+    SUBDIVISIONS_Y = 100;
 
     SEA_LEVEL = 0.32;
 
-    // store terrain geometry so we can modify it
-    terrainGeometry!: THREE.PlaneGeometry;
+    CHUNK_SIZE = 200;
+    RENDER_DISTANCE = 2;
+
+    // store active terrain chunks
+    chunks = new Map<string, THREE.Mesh>();
 
     constructor(scene: THREE.Scene, seed: string) {
         this.scene = scene;
@@ -44,8 +49,6 @@ export class World {
         this.elevationNoise2D = createNoise2D(alea(seed + "-elevation"));
         this.moistureNoise2D = createNoise2D(alea(seed + "-moisture"));
         this.temperatureNoise2D = createNoise2D(alea(seed + "-temperature"));
-
-        this.generateTerrain();
     }
 
     // normalise noise output from [-1, 1] to [0, 1]
@@ -63,6 +66,11 @@ export class World {
 
     getObject(name: string): THREE.Object3D | undefined {
         return this.scene.getObjectByName(name);
+    }
+
+    // create key for chunk map
+    getChunkKey(cx: number, cz: number) {
+        return `${cx},${cz}`;
     }
 
     // Fractal Brownian Motion (makes terrain more natural)
@@ -105,6 +113,9 @@ export class World {
     }
 
     // temperature based on latitude and elevation
+    // TODO: because world is now inifite and chunk-based, this means land
+    // further from 0,0 is very boring (mostly tundra, mountains and snow)
+    // need to change how this calculates temp, maybe based on fake latitude lines or curves instead?
     getTemperature(x: number, z: number, elevation: number): number {
         const latitude = z / this.WORLD_HEIGHT;
         const latTemp = 1 - Math.abs(latitude - 0.5) * 2;
@@ -159,18 +170,25 @@ export class World {
     // };
 
     // generates the terrain
-    generateTerrain() {
-        this.terrainGeometry = new THREE.PlaneGeometry(
-            this.WORLD_WIDTH,
-            this.WORLD_HEIGHT,
+    generateChunk(cx: number, cz: number) {
+        const key = this.getChunkKey(cx, cz);
+        if (this.chunks.has(key)) return;  // chunk is already loaded
+
+        const geometry = new THREE.PlaneGeometry(
+            this.CHUNK_SIZE,
+            this.CHUNK_SIZE,
             this.SUBDIVISIONS_X,
             this.SUBDIVISIONS_Y
         );
 
-        this.terrainGeometry.rotateX(-Math.PI / 2);
-        this.terrainGeometry.translate(this.WORLD_WIDTH / 2, 0, this.WORLD_HEIGHT / 2);
+        geometry.rotateX(-Math.PI / 2);
+        geometry.translate(
+            cx * this.CHUNK_SIZE + this.CHUNK_SIZE / 2,
+            0,
+            cz * this.CHUNK_SIZE + this.CHUNK_SIZE / 2
+        );
 
-        const positions = this.terrainGeometry.attributes.position.array as Float32Array;
+        const positions = geometry.attributes.position.array as Float32Array;
         const colors: number[] = [];
 
         // terrain elevation + biome colouring
@@ -184,33 +202,41 @@ export class World {
             const biome = this.getBiome(elevation, temperature, moisture);
 
             const height = elevation < this.SEA_LEVEL ? this.SEA_LEVEL : elevation;
-
             positions[i + 1] = height * this.HEIGHT_SCALE;
 
             const color = this.BIOME_COLORS[biome];
             colors.push(color.r, color.g, color.b);
         }
 
-        this.terrainGeometry.setAttribute(
+        geometry.setAttribute(
             "color",
             new THREE.Float32BufferAttribute(colors, 3)
         );
-        this.terrainGeometry.computeVertexNormals();
+        geometry.computeVertexNormals();
 
         const material = new THREE.MeshStandardMaterial({
             vertexColors: true,
-            flatShading: false,
         });
 
-        const terrain = new THREE.Mesh(this.terrainGeometry, material);
+        const terrain = new THREE.Mesh(geometry, material);
         this.scene.add(terrain);
+        this.chunks.set(key, terrain);
 
-        this.generateCities(5);
+        // generate cities that are inside this chunk
+        this.generateCitiesForChunk(cx, cz);
     }
 
     // flatten terrain under city
     flattenArea(centreX: number, centreZ: number, size: number) {
-        const pos = this.terrainGeometry.attributes.position.array as Float32Array;
+        const chunkX = Math.floor(centreX / this.CHUNK_SIZE);
+        const chunkZ = Math.floor(centreZ / this.CHUNK_SIZE);
+        const key = this.getChunkKey(chunkX, chunkZ);
+        const chunk = this.chunks.get(key);
+        if (!chunk) return;
+
+        const geometry = chunk.geometry as THREE.PlaneGeometry;
+        const pos = geometry.attributes.position.array as Float32Array;
+
         const half = size / 2;
         const minX = centreX - half;
         const maxX = centreX + half;
@@ -228,31 +254,8 @@ export class World {
             }
         }
 
-        this.terrainGeometry.attributes.position.needsUpdate = true;
-        this.terrainGeometry.computeVertexNormals();
-    }
-
-    // get candidate locations for cities
-    getCityCandidates(sampleCount = 50): { x: number; z: number }[] {
-        const rng = alea(`${this.seed}-cities`);
-        const invalid = new Set<Biome>(["ocean", "beach", "snow", "mountain"]);
-        const candidates: { x: number; z: number }[] = [];
-
-        for (let i = 0; i < sampleCount; i++) {
-            const x = rng() * this.WORLD_WIDTH;
-            const z = rng() * this.WORLD_HEIGHT;
-
-            const e = this.getElevation(x, z);
-            const t = this.getTemperature(x, z, e);
-            const m = this.getMoisture(x, z);
-            const biome = this.getBiome(e, t, m);
-
-            if (!invalid.has(biome)) {
-                candidates.push({ x, z });
-            }
-        }
-
-        return candidates;
+        geometry.attributes.position.needsUpdate = true;
+        geometry.computeVertexNormals();
     }
 
     // add a single city at (x, z) deterministically
@@ -289,7 +292,6 @@ export class World {
 
                     const road = new THREE.Mesh(geometry, roadMaterial);
                     road.position.set(worldX, groundY + 0.05, worldZ);
-
                     city.add(road);
                 } else {
                     // buildings
@@ -303,7 +305,6 @@ export class World {
 
                     const building = new THREE.Mesh(geometry, buildingMaterial);
                     building.position.set(worldX, groundY + height / 2, worldZ);
-
                     city.add(building);
                 }
             }
@@ -312,17 +313,67 @@ export class World {
         this.scene.add(city);
     }
 
-    // generate a few large deterministic cities
-    generateCities(cityCount = 3) {
-        const candidates = this.getCityCandidates(cityCount * 3);
+    // generate cities that belong to this chunk
+    generateCitiesForChunk(cx: number, cz: number) {
+        const rng = alea(`${this.seed}-chunk-${cx}-${cz}`);
 
-        // create deterministic placements
-        candidates.sort((a, b) =>
-            a.x === b.x ? a.z - b.z : a.x - b.x
-        );
+        // 10% chance this chunk attempts a city
+        if (rng() < 0.1) {
 
-        for (let i = 0; i < Math.min(cityCount, candidates.length); i++) {
-            this.addCity(candidates[i].x, candidates[i].z);
+            // place city in center of chunk
+            const x = cx * this.CHUNK_SIZE + this.CHUNK_SIZE / 2;
+            const z = cz * this.CHUNK_SIZE + this.CHUNK_SIZE / 2;
+
+            // get terrain data at this position
+            const elevation = this.getElevation(x, z);
+            const temperature = this.getTemperature(x, z, elevation);
+            const moisture = this.getMoisture(x, z);
+            const biome = this.getBiome(elevation, temperature, moisture);
+
+            // biomes where cities aren't allowed
+            const invalidBiomes = new Set<Biome>([
+                "ocean",
+                "beach",
+                "snow",
+                "mountain"
+            ]);
+
+            // only add city if biome is valid
+            if (!invalidBiomes.has(biome)) {
+                this.addCity(x, z);
+            }
+        }
+    }
+
+    // update visible chunks based on player location
+    updateChunks(playerX: number, playerZ: number) {
+        const playerChunkX = Math.floor(playerX / this.CHUNK_SIZE);
+        const playerChunkZ = Math.floor(playerZ / this.CHUNK_SIZE);
+
+        const needed = new Set<string>();
+
+        for (let dx = -this.RENDER_DISTANCE; dx <= this.RENDER_DISTANCE; dx++) {
+            for (let dz = -this.RENDER_DISTANCE; dz <= this.RENDER_DISTANCE; dz++) {
+
+                const cx = playerChunkX + dx;
+                const cz = playerChunkZ + dz;
+                const key = this.getChunkKey(cx, cz);
+
+                needed.add(key);
+
+                if (!this.chunks.has(key)) {
+                    this.generateChunk(cx, cz);
+                }
+            }
+        }
+
+        for (const key of this.chunks.keys()) {
+            if (!needed.has(key)) {
+                const chunk = this.chunks.get(key);
+                if (!chunk) continue;
+                this.scene.remove(chunk);
+                this.chunks.delete(key);
+            }
         }
     }
 }
