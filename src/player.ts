@@ -160,7 +160,7 @@ export class Player {
 
     // simple 3rd‑person camera follow (flipped to other side)
     // Camera moves proportionally to character movement
-    const offset = new THREE.Vector3(0, 10, -10);
+    const offset = new THREE.Vector3(0, 10, -20);
     const camPos = this.mesh.position.clone().add(offset);
     const lerpSpeed = dir.length() > 0 ? 0.15 : 0.1; // Faster follow when moving
     this.camera.position.lerp(camPos, lerpSpeed);
