@@ -24,6 +24,16 @@ export class Player {
   isGrounded = true;
   gravity = -50;
 
+  // 3rd person camera orbit state
+  private camYaw = 0;       // horizontal angle (radians)
+  private camPitch = 0.3;   // vertical angle (radians, clamped)
+  private camDistance = 20; // zoom distance
+  private readonly CAM_HEIGHT_OFFSET = 10;
+  private readonly MIN_PITCH = -0.1;
+  private readonly MAX_PITCH = Math.PI / 2.5;
+  private readonly MIN_DIST = 5;
+  private readonly MAX_DIST = 50;
+
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, spawnX = 0, spawnZ = 0) {
     // Temporary mesh until GLB loads
     const geo = new THREE.BoxGeometry(4, 8, 4);
@@ -60,6 +70,27 @@ export class Player {
     );
 
     this.camera = camera;
+
+    // ── Mouse look 
+    // Lock pointer on click so mouse movement is captured
+    document.addEventListener('click', () => {
+      document.body.requestPointerLock();
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      // Only rotate when pointer is locked
+      if (document.pointerLockElement !== document.body) return;
+      const sensitivity = 0.002;
+      this.camYaw   -= e.movementX * sensitivity;
+      this.camPitch -= e.movementY * sensitivity;
+      this.camPitch  = Math.max(this.MIN_PITCH, Math.min(this.MAX_PITCH, this.camPitch));
+    });
+
+    // Scroll to zoom
+    document.addEventListener('wheel', (e) => {
+      this.camDistance += e.deltaY * 0.05;
+      this.camDistance = Math.max(this.MIN_DIST, Math.min(this.MAX_DIST, this.camDistance));
+    });
 
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
@@ -158,12 +189,27 @@ export class Player {
       }
     }
 
-    // simple 3rd‑person camera follow (flipped to other side)
-    // Camera moves proportionally to character movement
-    const offset = new THREE.Vector3(0, 10, -20);
-    const camPos = this.mesh.position.clone().add(offset);
-    const lerpSpeed = dir.length() > 0 ? 0.15 : 0.1; // Faster follow when moving
-    this.camera.position.lerp(camPos, lerpSpeed);
-    this.camera.lookAt(this.mesh.position);
+    // ── 3rd person mouse-controlled camera ──────────────────────────────────
+    // Orbit position around character using yaw + pitch spherical coords
+    const sinYaw   = Math.sin(this.camYaw);
+    const cosYaw   = Math.cos(this.camYaw);
+    const sinPitch = Math.sin(this.camPitch);
+    const cosPitch = Math.cos(this.camPitch);
+
+    const offsetX = this.camDistance * cosPitch * sinYaw;
+    const offsetY = this.camDistance * sinPitch + this.CAM_HEIGHT_OFFSET;
+    const offsetZ = this.camDistance * cosPitch * cosYaw;
+
+    const targetPos = this.mesh.position.clone();
+    targetPos.y += this.CAM_HEIGHT_OFFSET * 0.5; // look slightly above feet
+
+    const desiredCamPos = new THREE.Vector3(
+      this.mesh.position.x + offsetX,
+      this.mesh.position.y + offsetY,
+      this.mesh.position.z + offsetZ
+    );
+
+    this.camera.position.lerp(desiredCamPos, 0.12);
+    this.camera.lookAt(targetPos);
   }
 }
