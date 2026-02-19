@@ -42,6 +42,15 @@ export class World {
         minZ: number;
         maxZ: number;
     }[] = [];
+    
+    // store cities
+    cities: {
+        minX: number;
+        maxX: number;
+        minZ: number;
+        maxZ: number;
+        elevation: number;
+    }[] = [];
 
     // biome textures
     // TODO: fix type
@@ -152,7 +161,6 @@ export class World {
         return Math.max(0, temp);
     }
 
-
     // moisture
     getMoisture(x: number, z: number): number {
         const noise = this.fbm(x * 0.005, z * 0.005, 3, 2, 0.5, this.moistureNoise2D);
@@ -169,6 +177,31 @@ export class World {
         if (m < 0.4) return "savanna";
         if (m < 0.6) return "forest";
         return "rainforest";
+    }
+
+    // get the real elevation of terrain
+    // (for player-based mechanics)
+    getRealElevation(x: number, z: number): number {
+        const baseElevation = this.getElevation(x, z);
+
+        // ocean
+        if (baseElevation < this.SEA_LEVEL) {
+            return this.SEA_LEVEL;
+        }
+
+        // flat city areas
+        for (const c of this.cities) {
+            if (
+                x >= c.minX &&
+                x <= c.maxX &&
+                z >= c.minZ &&
+                z <= c.maxZ
+            ) {
+                return c.elevation;
+            }
+        }
+
+        return baseElevation;
     }
 
     generateChunk(cx: number, cz: number) {
@@ -283,6 +316,14 @@ export class World {
         const blocks = citySize / blockSize;
 
         const groundY = this.getElevation(x, z) * this.HEIGHT_SCALE;
+
+        this.cities.push({
+            minX: x - half,
+            maxX: x + half,
+            minZ: z - half,
+            maxZ: z + half,
+            elevation: this.getElevation(x, z),
+        });
 
         const roadMaterial = new THREE.MeshStandardMaterial({ color: 0x333333 });
         const buildingMaterial = new THREE.MeshStandardMaterial({ color: 0x999999 });
