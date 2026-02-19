@@ -19,19 +19,13 @@ export class World {
     moistureNoise2D: Noise2D;
     temperatureNoise2D: Noise2D;
 
-    // TODO: probably don't need these any more?
-    // world height is still used by some noise generation functions so they need to be reworked
-    // consts
-    // WORLD_WIDTH = 2000;
-    WORLD_HEIGHT = 2000;
-
     HEIGHT_SCALE = 60;
 
     // number of geometry segments
     // making this higher gives smoother terrain
     // very big performance cost
-    SUBDIVISIONS_X = 100;
-    SUBDIVISIONS_Y = 100;
+    SUBDIVISIONS_X = 25;
+    SUBDIVISIONS_Y = 25;
 
     SEA_LEVEL = 0.32;
 
@@ -41,6 +35,10 @@ export class World {
     // store active terrain chunks
     chunks = new Map<string, THREE.Mesh>();
 
+    // biome textures
+    // TODO: fix type
+    biomeTextures: Record<Biome, THREE.Texture> = {} as any;
+
     constructor(scene: THREE.Scene, seed: string) {
         this.scene = scene;
         this.seed = seed;
@@ -49,6 +47,25 @@ export class World {
         this.elevationNoise2D = createNoise2D(alea(seed + "-elevation"));
         this.moistureNoise2D = createNoise2D(alea(seed + "-moisture"));
         this.temperatureNoise2D = createNoise2D(alea(seed + "-temperature"));
+
+        // Load textures (1:1 jpgs stored under assets/)
+        const loader = new THREE.TextureLoader();
+        const biomeNames: Biome[] = [
+            "ocean", "beach", "desert", "savanna", "grassland",
+            "forest", "rainforest", "tundra", "snow", "mountain"
+        ];
+
+        for (const biome of biomeNames) {
+            const tex = loader.load(`assets/${biome}.jpg`);
+            // repeat tiling
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            // fix colours
+            tex.colorSpace = THREE.SRGBColorSpace;
+
+            tex.repeat.set(10, 10);
+            this.biomeTextures[biome] = tex;
+        }
     }
 
     // normalise noise output from [-1, 1] to [0, 1]
@@ -146,35 +163,6 @@ export class World {
         return "rainforest";
     }
 
-    // colour map for each biome
-    BIOME_COLORS: Record<Biome, THREE.Color> = {
-        ocean: new THREE.Color(0x1e3f66),
-        beach: new THREE.Color(0xf2d16b),
-        desert: new THREE.Color(0xedc9af),
-        savanna: new THREE.Color(0xc9d29b),
-        grassland: new THREE.Color(0x7ec850),
-        forest: new THREE.Color(0x2e6b3f),
-        rainforest: new THREE.Color(0x1f4f2e),
-        tundra: new THREE.Color(0xb8c1c6),
-        snow: new THREE.Color(0xffffff),
-        mountain: new THREE.Color(0x888888),
-    };
-
-    // colours for testing
-    // BIOME_COLORS: Record<Biome, THREE.Color> = {
-    //     ocean: new THREE.Color(0x0000ff),      // blue
-    //     beach: new THREE.Color(0xffff00),      // yellow
-    //     desert: new THREE.Color(0xffa500),     // orange
-    //     savanna: new THREE.Color(0x00ff00),    // lime green
-    //     grassland: new THREE.Color(0x008000),  // green
-    //     forest: new THREE.Color(0x006400),     // dark green
-    //     rainforest: new THREE.Color(0x00ffff), // cyan
-    //     tundra: new THREE.Color(0x800080),     // purple
-    //     snow: new THREE.Color(0xffffff),       // white
-    //     mountain: new THREE.Color(0xff0000),   // red
-    // };
-
-    // generates the terrain
     generateChunk(cx: number, cz: number) {
         const key = this.getChunkKey(cx, cz);
         if (this.chunks.has(key)) return;  // chunk is already loaded
@@ -194,7 +182,7 @@ export class World {
         );
 
         const positions = geometry.attributes.position.array as Float32Array;
-        const colors: number[] = [];
+        const biomePerVertex: Biome[] = [];
 
         // terrain elevation + biome colouring
         for (let i = 0; i < positions.length; i += 3) {
@@ -205,25 +193,35 @@ export class World {
             const temperature = this.getTemperature(worldX, worldZ, elevation);
             const moisture = this.getMoisture(worldX, worldZ);
             const biome = this.getBiome(elevation, temperature, moisture);
+            biomePerVertex.push(biome);
 
             const height = elevation < this.SEA_LEVEL ? this.SEA_LEVEL : elevation;
             positions[i + 1] = height * this.HEIGHT_SCALE;
-
-            const color = this.BIOME_COLORS[biome];
-            colors.push(color.r, color.g, color.b);
         }
 
-        geometry.setAttribute(
-            "color",
-            new THREE.Float32BufferAttribute(colors, 3)
-        );
         geometry.computeVertexNormals();
 
-        const material = new THREE.MeshStandardMaterial({
-            vertexColors: true,
-        });
+        // assign materials per biome
+        const materials: THREE.Material[] = [];
+        const biomeMaterialMap = new Map<Biome, number>();
 
-        const terrain = new THREE.Mesh(geometry, material);
+        const index = geometry.index!;
+        const indices = index.array;
+
+        for (let i = 0; i < indices.length; i += 3) {
+            const a = indices[i];
+            const biome = biomePerVertex[a];
+            let matIndex = biomeMaterialMap.get(biome);
+            if (matIndex === undefined) {
+                // index will be the last item as we add it next
+                matIndex = materials.length;
+                materials.push(new THREE.MeshStandardMaterial({ map: this.biomeTextures[biome] }));
+                biomeMaterialMap.set(biome, matIndex);
+            }
+            geometry.addGroup(i, 3, matIndex);
+        }
+
+        const terrain = new THREE.Mesh(geometry, materials);
         this.scene.add(terrain);
         this.chunks.set(key, terrain);
 
