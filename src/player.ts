@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 export class Player {
   mesh: THREE.Group;
   camera: THREE.PerspectiveCamera;
-  speed = 70;
+  speed = 130;
   /** Scale of the character (1 = normal, 0.5 = half size) */
   scale = 0.5;
   keys: Record<string, boolean> = {};
@@ -20,11 +20,14 @@ export class Player {
   currentAction: THREE.AnimationAction | null = null;
 
   isTalking = false;
-  jumpVelocity = 5;
+  jumpVelocity = 50;
   isGrounded = true;
   gravity = -50;
 
   // 3rd person camera orbit state
+  // camYaw is the single source of truth for BOTH camera position and character facing.
+  // Moving the mouse left/right spins camYaw which simultaneously rotates the character
+  // AND moves the camera, so the camera is always locked directly behind the character's head.
   private camYaw = 0;       // horizontal angle (radians)
   private camPitch = 0.3;   // vertical angle (radians, clamped)
   private camDistance = 20; // zoom distance
@@ -33,6 +36,7 @@ export class Player {
   private readonly MAX_PITCH = Math.PI / 2.5;
   private readonly MIN_DIST = 5;
   private readonly MAX_DIST = 50;
+  private mouseMoved = false; // true for the frame when mouse rotated
 
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, spawnX = 0, spawnZ = 0) {
     // Temporary mesh until GLB loads
@@ -71,19 +75,20 @@ export class Player {
 
     this.camera = camera;
 
-    // ── Mouse look 
-    // Lock pointer on click so mouse movement is captured
+    // ── Mouse look ──────────────────────────────────────────────────────────
     document.addEventListener('click', () => {
       document.body.requestPointerLock();
     });
 
     document.addEventListener('mousemove', (e) => {
-      // Only rotate when pointer is locked
       if (document.pointerLockElement !== document.body) return;
       const sensitivity = 0.002;
+      // Horizontal mouse delta spins camYaw — this simultaneously rotates the
+      // character mesh AND repositions the camera behind it (see update()).
       this.camYaw   -= e.movementX * sensitivity;
       this.camPitch -= e.movementY * sensitivity;
       this.camPitch  = Math.max(this.MIN_PITCH, Math.min(this.MAX_PITCH, this.camPitch));
+      this.mouseMoved = true;
     });
 
     // Scroll to zoom
@@ -91,6 +96,7 @@ export class Player {
       this.camDistance += e.deltaY * 0.05;
       this.camDistance = Math.max(this.MIN_DIST, Math.min(this.MAX_DIST, this.camDistance));
     });
+    // ────────────────────────────────────────────────────────────────────────
 
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
@@ -130,20 +136,25 @@ export class Player {
     }
 
     if (!this.isTalking) {
+      // Derive camera-relative forward and right vectors from camYaw.
+      // This means W always moves the character in the direction the camera (and character) is facing.
+      const forward = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+      const right   = new THREE.Vector3( Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+
       if (this.keys['w']) {
-        dir.z += 1;
+        dir.addScaledVector(forward, 1);
         targetAction = this.walkingAction;
       }
       if (this.keys['s']) {
-        dir.z -= 1;
+        dir.addScaledVector(forward, -1);
         targetAction = this.walkingBackwardsAction;
       }
       if (this.keys['a']) {
-        dir.x += 1;
+        dir.addScaledVector(right, -1);
         if (!targetAction) targetAction = this.walkingLeftAction;
       }
       if (this.keys['d']) {
-        dir.x -= 1;
+        dir.addScaledVector(right, 1);
         if (!targetAction) targetAction = this.walkingRightAction;
       }
     }
@@ -153,7 +164,13 @@ export class Player {
       this.mesh.position.add(dir);
     }
 
-    // Jump physics (after horizontal movement so getHeight uses new position)
+    // ── Character mesh rotation — always matches camera facing direction ─────
+    // +PI because the GLB's model forward is typically -Z while camYaw=0
+    // points the camera along +Z (behind the character).
+    this.mesh.rotation.y = this.camYaw + Math.PI;
+    // ────────────────────────────────────────────────────────────────────────
+
+    // Jump physics
     if (!this.isGrounded) {
       this.jumpVelocity += this.gravity * delta;
       this.mesh.position.y += this.jumpVelocity * delta;
@@ -189,27 +206,36 @@ export class Player {
       }
     }
 
-    // ── 3rd person mouse-controlled camera ──────────────────────────────────
-    // Orbit position around character using yaw + pitch spherical coords
+    // ── 3rd person camera — always directly behind the character ─────────────
+    // Because camYaw drives both the character's rotation.y and the camera offset,
+    // the camera is mathematically guaranteed to always sit behind the character's head.
     const sinYaw   = Math.sin(this.camYaw);
     const cosYaw   = Math.cos(this.camYaw);
     const sinPitch = Math.sin(this.camPitch);
     const cosPitch = Math.cos(this.camPitch);
 
+    // The offset vector points in the SAME direction as camYaw (+Z behind character)
     const offsetX = this.camDistance * cosPitch * sinYaw;
     const offsetY = this.camDistance * sinPitch + this.CAM_HEIGHT_OFFSET;
     const offsetZ = this.camDistance * cosPitch * cosYaw;
 
-    const targetPos = this.mesh.position.clone();
-    targetPos.y += this.CAM_HEIGHT_OFFSET * 0.5; // look slightly above feet
+    const lookTarget = this.mesh.position.clone();
+    lookTarget.y += this.CAM_HEIGHT_OFFSET * 0.5;
 
     const desiredCamPos = new THREE.Vector3(
       this.mesh.position.x + offsetX,
       this.mesh.position.y + offsetY,
-      this.mesh.position.z + offsetZ
+      this.mesh.position.z + offsetZ,
     );
 
-    this.camera.position.lerp(desiredCamPos, 0.12);
-    this.camera.lookAt(targetPos);
+    const isMoving = dir.length() > 0;
+
+    // Snap camera instantly when mouse is actively rotating so character spin
+    // and camera are always in perfect sync. Smooth lerp when idle/walking only.
+    const lerpFactor = this.mouseMoved ? 1.0 : (isMoving ? 0.25 : 0.12);
+    this.camera.position.lerp(desiredCamPos, lerpFactor);
+    this.mouseMoved = false; // consume the flag each frame
+    this.camera.lookAt(lookTarget);
+    // ────────────────────────────────────────────────────────────────────────
   }
 }
