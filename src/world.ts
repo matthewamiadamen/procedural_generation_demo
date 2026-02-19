@@ -35,6 +35,14 @@ export class World {
     // store active terrain chunks
     chunks = new Map<string, THREE.Mesh>();
 
+    // store buildings
+    buildings: {
+        minX: number;
+        maxX: number;
+        minZ: number;
+        maxZ: number;
+    }[] = [];
+
     // biome textures
     // TODO: fix type
     biomeTextures: Record<Biome, THREE.Texture> = {} as any;
@@ -299,15 +307,29 @@ export class World {
                     // buildings
                     const height = 6 + rng() * 25;
 
+                    const width = blockSize * 0.8;
+                    const depth = blockSize * 0.8;
+
                     const geometry = new THREE.BoxGeometry(
-                        blockSize * 0.8,
+                        width,
                         height,
-                        blockSize * 0.8
+                        depth
                     );
 
                     const building = new THREE.Mesh(geometry, buildingMaterial);
                     building.position.set(worldX, groundY + height / 2, worldZ);
                     city.add(building);
+
+                    const halfW = width / 2;
+                    const halfD = depth / 2;
+
+                    // save the building rectangle
+                    this.buildings.push({
+                        minX: worldX - halfW,
+                        maxX: worldX + halfW,
+                        minZ: worldZ - halfD,
+                        maxZ: worldZ + halfD,
+                    });
                 }
             }
         }
@@ -377,5 +399,27 @@ export class World {
                 this.chunks.delete(key);
             }
         }
+    }
+
+    isBlocked(worldX: number, worldZ: number): boolean {
+        // ocean
+        const elevation = this.getElevation(worldX, worldZ);
+        if (elevation < this.SEA_LEVEL) {
+            return true;
+        }
+
+        // buildings
+        for (const b of this.buildings) {
+            if (
+                worldX >= b.minX &&
+                worldX <= b.maxX &&
+                worldZ >= b.minZ &&
+                worldZ <= b.maxZ
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
