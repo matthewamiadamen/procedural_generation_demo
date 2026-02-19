@@ -112,16 +112,21 @@ export class World {
         return this.normalise(elevation);
     }
 
-    // temperature based on latitude and elevation
-    // TODO: because world is now inifite and chunk-based, this means land
-    // further from 0,0 is very boring (mostly tundra, mountains and snow)
-    // need to change how this calculates temp, maybe based on fake latitude lines or curves instead?
+    // temperature based on large scale climate noise and elevation
     getTemperature(x: number, z: number, elevation: number): number {
-        const latitude = z / this.WORLD_HEIGHT;
-        const latTemp = 1 - Math.abs(latitude - 0.5) * 2;
-        const noise = this.fbm(x * 0.005, z * 0.005, 3, 2, 0.5, this.temperatureNoise2D);
-        return Math.max(0, latTemp * 0.7 + this.normalise(noise) * 0.3 - elevation * 0.3);
+        const noise = this.fbm(
+            x * 0.0005,
+            z * 0.0005,
+            3,
+            2,
+            0.5,
+            this.temperatureNoise2D
+        );
+        const temp = this.normalise(noise) - elevation * 0.3;
+
+        return Math.max(0, temp);
     }
+
 
     // moisture
     getMoisture(x: number, z: number): number {
@@ -260,7 +265,6 @@ export class World {
 
     // add a single city at (x, z) deterministically
     addCity(x: number, z: number, citySize = 120, blockSize = 6) {
-
         this.flattenArea(x, z, citySize);
 
         const city = new THREE.Group();
