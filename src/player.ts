@@ -17,6 +17,7 @@ export class Player {
   jumpAction: THREE.AnimationAction | null = null;
   talkingAction: THREE.AnimationAction | null = null;
   magicAction: THREE.AnimationAction | null = null;
+  swimAction: THREE.AnimationAction | null = null;
   currentAction: THREE.AnimationAction | null = null;
 
   isTalking = false;
@@ -36,7 +37,23 @@ export class Player {
   private readonly MAX_PITCH = Math.PI / 2.5;
   private readonly MIN_DIST = 5;
   private readonly MAX_DIST = 50;
+  private readonly COLLISION_RADIUS = 1.5;
   private mouseMoved = false; // true for the frame when mouse rotated
+
+  private isPositionBlocked(
+    x: number,
+    z: number,
+    isBlocked: (x: number, z: number) => boolean
+  ): boolean {
+    const r = this.COLLISION_RADIUS;
+    return (
+      isBlocked(x, z) ||
+      isBlocked(x + r, z) ||
+      isBlocked(x - r, z) ||
+      isBlocked(x, z + r) ||
+      isBlocked(x, z - r)
+    );
+  }
 
   constructor(scene: THREE.Scene, camera: THREE.PerspectiveCamera, spawnX = 0, spawnZ = 0) {
     // Temporary mesh until GLB loads
@@ -49,7 +66,7 @@ export class Player {
 
     const loader = new GLTFLoader();
     loader.load(
-      './finaluserchar.glb',
+      './finaldraftusercharacter.glb',
       (gltf) => {
         scene.remove(tempMesh);
         this.mesh = gltf.scene;
@@ -58,14 +75,16 @@ export class Player {
         scene.add(this.mesh);
         this.mixer = new THREE.AnimationMixer(this.mesh);
         const clips = gltf.animations;
+        // Animation order: jump, magic, swim, talk, tpose, walk, walk back, walk left, walk right.
         if (clips[0]) this.jumpAction = this.mixer.clipAction(clips[0]);
         if (clips[1]) this.magicAction = this.mixer.clipAction(clips[1]);
-        if (clips[2]) this.talkingAction = this.mixer.clipAction(clips[2]);
-        if (clips[3]) this.tposeAction = this.mixer.clipAction(clips[3]);
-        if (clips[4]) this.walkingAction = this.mixer.clipAction(clips[4]);
-        if (clips[5]) this.walkingBackwardsAction = this.mixer.clipAction(clips[5]);
-        if (clips[6]) this.walkingLeftAction = this.mixer.clipAction(clips[6]);
-        if (clips[7]) this.walkingRightAction = this.mixer.clipAction(clips[7]);
+        if (clips[2]) this.swimAction = this.mixer.clipAction(clips[2]);
+        if (clips[3]) this.talkingAction = this.mixer.clipAction(clips[3]);
+        if (clips[4]) this.tposeAction = this.mixer.clipAction(clips[4]);
+        if (clips[5]) this.walkingAction = this.mixer.clipAction(clips[5]);
+        if (clips[6]) this.walkingBackwardsAction = this.mixer.clipAction(clips[6]);
+        if (clips[7]) this.walkingLeftAction = this.mixer.clipAction(clips[7]);
+        if (clips[8]) this.walkingRightAction = this.mixer.clipAction(clips[8]);
       },
       undefined,
       (error) => {
@@ -107,7 +126,7 @@ export class Player {
         this.jumpAction.setLoop(THREE.LoopOnce, 1);
         this.jumpAction.reset().play();
       }
-      if (k === 'q' && this.talkingAction) {
+      if (k === 't' && this.talkingAction) {
         this.isTalking = true;
         if (this.currentAction && this.currentAction.isRunning()) this.currentAction.stop();
         this.talkingAction.setLoop(THREE.LoopRepeat, Infinity);
@@ -122,7 +141,12 @@ export class Player {
     window.addEventListener('keyup', (e) => (this.keys[e.key.toLowerCase()] = false));
   }
 
-  update(delta: number, getHeight: (x: number, z: number) => number) {
+  update(
+    delta: number,
+    getHeight: (x: number, z: number) => number,
+    isBlocked: (x: number, z: number) => boolean,
+    isInWater: (x: number, z: number) => boolean
+  ) {
     if (this.mixer) this.mixer.update(delta);
 
     const dir = new THREE.Vector3();
@@ -161,7 +185,20 @@ export class Player {
 
     if (!this.isTalking) {
       dir.normalize().multiplyScalar(this.speed * delta);
-      this.mesh.position.add(dir);
+
+      const targetX = this.mesh.position.x + dir.x;
+      const targetZ = this.mesh.position.z + dir.z;
+
+      if (!this.isPositionBlocked(targetX, targetZ, isBlocked)) {
+        this.mesh.position.x = targetX;
+        this.mesh.position.z = targetZ;
+      } else {
+        const canMoveX = !this.isPositionBlocked(targetX, this.mesh.position.z, isBlocked);
+        const canMoveZ = !this.isPositionBlocked(this.mesh.position.x, targetZ, isBlocked);
+
+        if (canMoveX) this.mesh.position.x = targetX;
+        if (canMoveZ) this.mesh.position.z = targetZ;
+      }
     }
 
     // ── Character mesh rotation — always matches camera facing direction ─────
@@ -188,7 +225,17 @@ export class Player {
 
     // Movement animations (only when not talking and not in air)
     if (!this.isTalking && this.isGrounded) {
-      if (!targetAction) {
+      const inWater = isInWater(this.mesh.position.x, this.mesh.position.z);
+      if (inWater && this.swimAction) {
+        this.swimAction.setLoop(THREE.LoopRepeat, Infinity);
+        if (this.currentAction && this.currentAction !== this.swimAction && this.currentAction.isRunning()) {
+          this.currentAction.stop();
+        }
+        if (!this.swimAction.isRunning()) {
+          this.swimAction.reset().play();
+        }
+        this.currentAction = this.swimAction;
+      } else if (!targetAction) {
         if (this.currentAction && this.currentAction !== this.jumpAction && this.currentAction.isRunning()) {
           this.currentAction.setEffectiveTimeScale(0);
         }

@@ -47,7 +47,12 @@ world.updateChunks(spawnX, spawnZ);
 function animate() {
   requestAnimationFrame(animate);
   // update player with delta time and terrain height
-  player.update(0.016, (x, z) => world.getRealElevation(x, z) * world.HEIGHT_SCALE);
+  player.update(
+    0.016,
+    (x, z) => world.getRealElevation(x, z) * world.HEIGHT_SCALE,
+    (x, z) => world.isBlocked(x, z),
+    (x, z) => world.isInWater(x, z)
+  );
 
   // update chunks when player moves
   world.updateChunks(

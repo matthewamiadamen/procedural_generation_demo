@@ -443,12 +443,6 @@ export class World {
     }
 
     isBlocked(worldX: number, worldZ: number): boolean {
-        // ocean
-        const elevation = this.getElevation(worldX, worldZ);
-        if (elevation < this.SEA_LEVEL) {
-            return true;
-        }
-
         // buildings
         for (const b of this.buildings) {
             if (
@@ -462,5 +456,10 @@ export class World {
         }
 
         return false;
+    }
+
+    isInWater(worldX: number, worldZ: number): boolean {
+        const elevation = this.getElevation(worldX, worldZ);
+        return elevation < this.SEA_LEVEL;
     }
 }
