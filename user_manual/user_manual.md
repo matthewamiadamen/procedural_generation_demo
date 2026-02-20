@@ -8,6 +8,7 @@
 | 5. Player Interactions |
 
 # 1. Introduction
+
 ## 1.1 Overview
 
 This application is a browser-based 3D explorable environment that procedurally generates an infinite world in real-time. Users can explore diverse terrain and biomes using a controllable third-person character.
@@ -23,6 +24,7 @@ You the user are in control of a third-person character who is able to:
 The essence of the game is to casually explore and to discover new biomes
 
 ## 1.2 System Requirements
+
 To use this application, you will need:
 * A Laptop/PC
 * Modern web browser (e.g. Google Chrome, Firefox)
@@ -54,47 +56,57 @@ The main menu explains all the player controls, and gives you an option to chang
 
 ![](./menu2.jpg)
 
-3. Exploring the World
-3.1 Infinite Procedural Terrain
+# 3. Exploring the World
+
+## 3.1 Infinite Procedural Terrain
+
 The world in this application is generated as you move around. There’s no loading screens, just keep walking and the terrain will load in around you. There are no map limits and no borders
 
-3.2 Biomes
+![](./exploring.jpg)
+
+## 3.2 Biomes
+
 The world is filled with a variety of different biomes. Pictured below you can see the player standing on a hill, facing an ocean next to the beach with an island in the distance.
 
+![](./biomes.jpg)
 
+## 3.3 What to do while Exploring
 
-3.3 What to do while Exploring
 Players can:
-	Travel Between biomes
-Discover coastlines and islands
-Swim to new areas
-Find Cities
-Interact with npcs
-4. Player Controls and Movement
-| Action | Key |
-Move Forward    W
-Move Backward    S
-Move Left    A
-Move Right    D
-Jump    Space
-Rotate Camera    Mouse Movement
+* Travel Between biomes
+* Discover coastlines and islands
+* Swim to new areas
+* Find Cities
+* Interact with npcs
 
-4.2 Player Interactions
+4. Player Controls and Movement
+
+| Action | Key |
+| Move Forward | W |
+| Move Backward | S |
+| Move Left | A |
+| Move Right | D |
+| Jump | Space |
+| Rotate Camera | Mouse Movement |
+
+## 4.2 Player Interactions
+
 The player can interact with NPCs in the city regions. Just press ‘T’ in a city and a nearby NPC will walk towards you.
 
-
+![](./npc.jpg)
 
 The player can also interact when located within the water biome. In this case the user enters a swimming animation and can swim through the water to a new biome
 
+![](./swimming.jpg)
 
+## 4.3 Camera System
 
-4.3 Camera System
 Third Person camera in use in the game
 
-	To adjust your view you can;
-Move mouse to rotate camera
-Camera follows back of characters head automatically
-Position is behind for better visibility
+To adjust your view you can;
+* Move mouse to rotate camera
+* Camera follows back of characters head automatically
+* Position is behind for better visibility
 
-90 Degree View
-
+90 Degree View:
+![](./90deg.png)
