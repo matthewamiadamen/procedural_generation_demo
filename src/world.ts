@@ -75,7 +75,7 @@ export class World {
         ];
 
         for (const biome of biomeNames) {
-            const tex = loader.load(`assets/${biome}.jpg`);
+            const tex = loader.load(`images/${biome}.jpg`);
             // repeat tiling
             tex.wrapS = THREE.RepeatWrapping;
             tex.wrapT = THREE.RepeatWrapping;
