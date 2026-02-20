@@ -24,6 +24,8 @@ export class Player {
   jumpVelocity = 50;
   isGrounded = true;
   gravity = -50;
+  private readonly LAND_HEIGHT_OFFSET = 4;
+  private readonly SWIM_HEIGHT_OFFSET = 2;
 
   // 3rd person camera orbit state
   // camYaw is the single source of truth for BOTH camera position and character facing.
@@ -207,11 +209,14 @@ export class Player {
     this.mesh.rotation.y = this.camYaw + Math.PI;
     // ────────────────────────────────────────────────────────────────────────
 
+    const inWaterNow = isInWater(this.mesh.position.x, this.mesh.position.z);
+    const surfaceOffset = inWaterNow ? this.SWIM_HEIGHT_OFFSET : this.LAND_HEIGHT_OFFSET;
+
     // Jump physics
     if (!this.isGrounded) {
       this.jumpVelocity += this.gravity * delta;
       this.mesh.position.y += this.jumpVelocity * delta;
-      const groundY = getHeight(this.mesh.position.x, this.mesh.position.z) + 4;
+      const groundY = getHeight(this.mesh.position.x, this.mesh.position.z) + surfaceOffset;
       if (this.mesh.position.y <= groundY) {
         this.mesh.position.y = groundY;
         this.jumpVelocity = 0;
@@ -220,7 +225,7 @@ export class Player {
       }
     } else {
       const h = getHeight(this.mesh.position.x, this.mesh.position.z);
-      this.mesh.position.y = h + 4;
+      this.mesh.position.y = h + surfaceOffset;
     }
 
     // Movement animations (only when not talking and not in air)

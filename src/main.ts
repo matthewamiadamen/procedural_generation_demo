@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { Player } from "./player";
+import { Npc } from "./npc";
+import { UI } from "./ui";
 import { World } from "./world";
 
 // three.js stuff
@@ -17,7 +19,9 @@ sun.position.set(100, 200, 100);
 scene.add(sun);
 
 // create the world geometry
-const world = new World(scene, "seed");
+const seedParam = new URLSearchParams(window.location.search).get("seed");
+const currentSeed = seedParam && seedParam.trim().length > 0 ? seedParam : "seed";
+const world = new World(scene, currentSeed);
 
 
 // set camera at an angle so elevation is visible
@@ -40,6 +44,16 @@ camera.lookAt(spawnX, 0, spawnZ);
 const player = new Player(scene, camera, spawnX, spawnZ);
 player.mesh.position.y = spawnY + 4;
 
+// NPC system (one NPC per active nearby city)
+const npc = new Npc(scene);
+
+new UI(currentSeed, (nextSeed) => {
+  const url = new URL(window.location.href);
+  url.searchParams.set("seed", nextSeed);
+  window.location.href = url.toString();
+});
+
+
 // load initial chunks around spawn
 world.updateChunks(spawnX, spawnZ);
 
@@ -59,6 +73,8 @@ function animate() {
     player.mesh.position.x,
     player.mesh.position.z
   );
+
+  npc.update(0.016, world, player);
 
   renderer.render(scene, camera);
 }

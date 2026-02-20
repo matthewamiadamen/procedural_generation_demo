@@ -9,6 +9,14 @@ export type Biome =
     | "ocean" | "beach" | "desert" | "savanna" | "grassland"
     | "forest" | "rainforest" | "tundra" | "snow" | "mountain";
 
+export type City = {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    elevation: number;
+};
+
 export class World {
     scene: THREE.Scene;
     // seed for procedural generation
@@ -44,13 +52,7 @@ export class World {
     }[] = [];
     
     // store cities
-    cities: {
-        minX: number;
-        maxX: number;
-        minZ: number;
-        maxZ: number;
-        elevation: number;
-    }[] = [];
+    cities: City[] = [];
 
     // biome textures
     // TODO: fix type
@@ -462,4 +464,5 @@ export class World {
         const elevation = this.getElevation(worldX, worldZ);
         return elevation < this.SEA_LEVEL;
     }
+
 }
