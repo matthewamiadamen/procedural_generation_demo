@@ -68,7 +68,7 @@ export class Player {
 
     const loader = new GLTFLoader();
     loader.load(
-      './finaldraftusercharacter.glb',
+      './models/finaldraftusercharacter.glb',
       (gltf) => {
         scene.remove(tempMesh);
         this.mesh = gltf.scene;

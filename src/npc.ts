@@ -29,7 +29,7 @@ export class Npc {
   constructor(private scene: THREE.Scene) {
     const loader = new GLTFLoader();
     loader.load(
-      "./realtruenpc.glb",
+      "./models/realtruenpc.glb",
       (gltf) => {
         this.template = gltf.scene;
         this.template.scale.setScalar(this.scale);
