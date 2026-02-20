@@ -2,10 +2,10 @@
 | - | - |
 | 1.1 | Overview |
 | 1.2 | System Requirements |
+| 1.3 | Glossary |
 | 2. | Main Menu |
 | 3. | Exploring the World |
-| 4. |Player Controls and Movement |
-| 5. Player Interactions |
+| 4. | Player Controls and Movement |
 
 # 1. Introduction
 
@@ -79,8 +79,12 @@ Players can:
 * Find Cities
 * Interact with npcs
 
-4. Player Controls and Movement
+# 4. Player Controls and Movement
 
+## 4.1 Player Controls
+
+| | |
+| - | - |
 | Action | Key |
 | Move Forward | W |
 | Move Backward | S |
